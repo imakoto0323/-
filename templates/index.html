@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>プロンプト調整ツール</title>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Sans', sans-serif;
+      background: #f0f2f5;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    header {
+      background: #1a1a2e;
+      color: white;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    header h1 { font-size: 15px; font-weight: 600; letter-spacing: 0.02em; }
+    #connection-status { font-size: 12px; opacity: 0.7; }
+
+    .main { display: flex; flex: 1; overflow: hidden; }
+
+    /* ---- Left panel ---- */
+    .left-panel {
+      width: 45%;
+      display: flex;
+      flex-direction: column;
+      background: white;
+      border-right: 1px solid #dde1e7;
+    }
+
+    .panel-header {
+      padding: 10px 16px;
+      border-bottom: 1px solid #e8eaed;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #fafbfc;
+      flex-shrink: 0;
+    }
+    .panel-header h2 { font-size: 13px; font-weight: 600; color: #444; font-family: 'Consolas', monospace; }
+
+    .status-badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 10px;
+      font-weight: 500;
+    }
+    .status-saved    { background: #e8f5e9; color: #2e7d32; }
+    .status-unsaved  { background: #fff3e0; color: #e65100; }
+
+    #prompt-textarea {
+      flex: 1;
+      resize: none;
+      border: none;
+      outline: none;
+      padding: 14px 16px;
+      font-family: 'Consolas', 'Monaco', 'Courier New', monospace;
+      font-size: 12.5px;
+      line-height: 1.7;
+      color: #2c2c2c;
+      overflow-y: auto;
+      transition: background 0.2s;
+    }
+    #prompt-textarea.modified { background: #fffde7; }
+
+    .left-actions {
+      padding: 10px 16px;
+      border-top: 1px solid #e8eaed;
+      display: flex;
+      gap: 8px;
+      background: #fafbfc;
+      flex-shrink: 0;
+    }
+
+    /* ---- Right panel ---- */
+    .right-panel { flex: 1; display: flex; flex-direction: column; }
+
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .message { max-width: 86%; display: flex; flex-direction: column; gap: 3px; }
+    .message.user { align-self: flex-end; }
+    .message.ai   { align-self: flex-start; }
+
+    .message-label { font-size: 11px; color: #aaa; padding: 0 4px; }
+    .user .message-label { text-align: right; }
+
+    .message-bubble {
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+    .user .message-bubble {
+      background: #1a73e8;
+      color: white;
+      border-bottom-right-radius: 4px;
+      white-space: pre-wrap;
+    }
+    .ai .message-bubble {
+      background: white;
+      color: #222;
+      border: 1px solid #e0e4ea;
+      border-bottom-left-radius: 4px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.07);
+    }
+
+    .applied-notice {
+      margin-top: 6px;
+      background: #e8f5e9;
+      color: #2e7d32;
+      padding: 7px 12px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      border: 1px solid #c8e6c9;
+    }
+
+    .chat-input-area {
+      padding: 12px 16px;
+      border-top: 1px solid #dde1e7;
+      background: white;
+      display: flex;
+      gap: 8px;
+      align-items: flex-end;
+      flex-shrink: 0;
+    }
+    #chat-input {
+      flex: 1;
+      resize: none;
+      border: 1px solid #dde1e7;
+      border-radius: 8px;
+      padding: 9px 13px;
+      font-size: 14px;
+      outline: none;
+      line-height: 1.5;
+      max-height: 120px;
+      overflow-y: auto;
+      font-family: inherit;
+      background: #fafbfc;
+    }
+    #chat-input:focus { border-color: #1a73e8; background: white; }
+
+    /* ---- Buttons ---- */
+    .btn {
+      padding: 8px 16px;
+      border-radius: 6px;
+      border: none;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.15s, opacity 0.15s;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary   { background: #1a73e8; color: white; }
+    .btn-primary:not(:disabled):hover { background: #1557b0; }
+    .btn-secondary { background: #f1f3f4; color: #333; }
+    .btn-secondary:not(:disabled):hover { background: #e2e5e9; }
+
+    /* Markdown rendering */
+    .ai .message-bubble p              { margin-bottom: 8px; }
+    .ai .message-bubble p:last-child   { margin-bottom: 0; }
+    .ai .message-bubble ul,
+    .ai .message-bubble ol             { padding-left: 20px; margin-bottom: 8px; }
+    .ai .message-bubble li             { margin-bottom: 3px; }
+    .ai .message-bubble code           { background: #f3f4f6; padding: 1px 5px; border-radius: 3px; font-family: monospace; font-size: 12px; }
+    .ai .message-bubble pre            { background: #f3f4f6; padding: 10px; border-radius: 6px; overflow-x: auto; margin: 8px 0; }
+    .ai .message-bubble pre code       { background: none; padding: 0; }
+    .ai .message-bubble strong         { font-weight: 600; }
+    .ai .message-bubble em             { color: #555; }
+
+    /* Loading animation */
+    @keyframes blink { 0%,100%{opacity:0.3} 50%{opacity:1} }
+    .loading-dot { display: inline-block; width: 6px; height: 6px; background: #aaa; border-radius: 50%; margin: 0 2px; animation: blink 1.2s infinite; }
+    .loading-dot:nth-child(2) { animation-delay: 0.2s; }
+    .loading-dot:nth-child(3) { animation-delay: 0.4s; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>メールフィルタープロンプト調整ツール</h1>
+  <span id="connection-status">読み込み中...</span>
+</header>
+
+<div class="main">
+
+  <!-- Left: Prompt Editor -->
+  <div class="left-panel">
+    <div class="panel-header">
+      <h2>CLASSIFICATION_PROMPT</h2>
+      <span id="save-status" class="status-badge status-saved">保存済み</span>
+    </div>
+    <textarea id="prompt-textarea" spellcheck="false"></textarea>
+    <div class="left-actions">
+      <button class="btn btn-primary" id="save-btn" onclick="savePrompt()">ファイルに保存</button>
+      <button class="btn btn-secondary" id="reset-btn" onclick="resetPrompt()" style="display:none">元に戻す</button>
+    </div>
+  </div>
+
+  <!-- Right: Chat -->
+  <div class="right-panel">
+    <div class="panel-header">
+      <h2 style="font-family:inherit;">AIアシスタントと対話</h2>
+      <button class="btn btn-secondary" onclick="clearChat()" style="font-size:12px;padding:4px 10px;">会話をリセット</button>
+    </div>
+    <div class="chat-messages" id="chat-messages">
+      <div class="message ai">
+        <span class="message-label">アシスタント</span>
+        <div class="message-bubble">
+          こんにちは！メールフィルタリングプロンプトの調整をお手伝いします。<br><br>
+          「〇〇のルールを追加したい」「△△の判定が間違っているので修正したい」など、自由にお伝えください。修正案が決まったら左パネルの「ファイルに保存」で反映できます。
+        </div>
+      </div>
+    </div>
+    <div class="chat-input-area">
+      <textarea
+        id="chat-input"
+        rows="1"
+        placeholder="修正したいルールや要望を入力してください...（Shift+Enter で改行）"
+        onkeydown="handleKeydown(event)"
+        oninput="autoResize(this)"
+      ></textarea>
+      <button class="btn btn-primary" id="send-btn" onclick="sendMessage()">送信</button>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  let messages = [];
+  let savedPrompt = "";
+
+  async function init() {
+    try {
+      const resp = await fetch("/api/prompt");
+      const data = await resp.json();
+      savedPrompt = data.prompt;
+      document.getElementById("prompt-textarea").value = savedPrompt;
+      document.getElementById("connection-status").textContent = "接続済み";
+    } catch (e) {
+      document.getElementById("connection-status").textContent = "接続エラー";
+    }
+  }
+
+  // ---- Prompt panel ----
+
+  function onPromptEdit() {
+    const current = document.getElementById("prompt-textarea").value;
+    const modified = current !== savedPrompt;
+    document.getElementById("prompt-textarea").classList.toggle("modified", modified);
+    document.getElementById("save-status").textContent = modified ? "未保存の変更あり" : "保存済み";
+    document.getElementById("save-status").className = "status-badge " + (modified ? "status-unsaved" : "status-saved");
+    document.getElementById("reset-btn").style.display = modified ? "inline-block" : "none";
+  }
+
+  async function savePrompt() {
+    const prompt = document.getElementById("prompt-textarea").value;
+    const btn = document.getElementById("save-btn");
+    btn.disabled = true;
+    btn.textContent = "保存中...";
+    try {
+      await fetch("/api/prompt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+      });
+      savedPrompt = prompt;
+      onPromptEdit();
+      btn.textContent = "保存しました";
+      setTimeout(() => { btn.textContent = "ファイルに保存"; btn.disabled = false; }, 1500);
+    } catch (e) {
+      btn.textContent = "エラー";
+      setTimeout(() => { btn.textContent = "ファイルに保存"; btn.disabled = false; }, 1500);
+    }
+  }
+
+  function resetPrompt() {
+    document.getElementById("prompt-textarea").value = savedPrompt;
+    onPromptEdit();
+  }
+
+  // ---- Chat ----
+
+  function appendMessage(role, htmlContent, showAppliedNotice = false) {
+    const container = document.getElementById("chat-messages");
+
+    const wrapper = document.createElement("div");
+    wrapper.className = "message " + (role === "user" ? "user" : "ai");
+
+    const label = document.createElement("span");
+    label.className = "message-label";
+    label.textContent = role === "user" ? "あなた" : "アシスタント";
+    wrapper.appendChild(label);
+
+    const bubble = document.createElement("div");
+    bubble.className = "message-bubble";
+    bubble.innerHTML = htmlContent;
+    wrapper.appendChild(bubble);
+
+    if (showAppliedNotice) {
+      const notice = document.createElement("div");
+      notice.className = "applied-notice";
+      notice.textContent = "修正案を左パネルに反映しました。内容を確認して「ファイルに保存」を押してください。";
+      wrapper.appendChild(notice);
+    }
+
+    container.appendChild(wrapper);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function showLoading() {
+    const container = document.getElementById("chat-messages");
+    const wrapper = document.createElement("div");
+    wrapper.className = "message ai";
+    wrapper.id = "loading-msg";
+
+    const label = document.createElement("span");
+    label.className = "message-label";
+    label.textContent = "アシスタント";
+    wrapper.appendChild(label);
+
+    const bubble = document.createElement("div");
+    bubble.className = "message-bubble";
+    bubble.innerHTML = '<span class="loading-dot"></span><span class="loading-dot"></span><span class="loading-dot"></span>';
+    wrapper.appendChild(bubble);
+
+    container.appendChild(wrapper);
+    container.scrollTop = container.scrollHeight;
+  }
+
+  function hideLoading() {
+    const el = document.getElementById("loading-msg");
+    if (el) el.remove();
+  }
+
+  async function sendMessage() {
+    const input = document.getElementById("chat-input");
+    const text = input.value.trim();
+    if (!text) return;
+
+    input.value = "";
+    autoResize(input);
+
+    const sendBtn = document.getElementById("send-btn");
+    sendBtn.disabled = true;
+
+    messages.push({ role: "user", content: text });
+    appendMessage("user", escapeHtml(text));
+    showLoading();
+
+    try {
+      const currentPrompt = document.getElementById("prompt-textarea").value;
+      const resp = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messages, current_prompt: currentPrompt }),
+      });
+      const data = await resp.json();
+      hideLoading();
+
+      if (data.error) {
+        appendMessage("ai", escapeHtml(data.error));
+      } else {
+        messages.push({ role: "model", content: data.message });
+        appendMessage("ai", marked.parse(data.message), !!data.new_prompt);
+        if (data.new_prompt) {
+          document.getElementById("prompt-textarea").value = data.new_prompt;
+          onPromptEdit();
+        }
+      }
+    } catch (e) {
+      hideLoading();
+      appendMessage("ai", "通信エラーが発生しました: " + escapeHtml(e.message));
+    }
+
+    sendBtn.disabled = false;
+    input.focus();
+  }
+
+  function clearChat() {
+    messages = [];
+    const container = document.getElementById("chat-messages");
+    container.innerHTML = "";
+    appendMessage("ai", "会話をリセットしました。新しいご要望をどうぞ。");
+  }
+
+  // ---- Utilities ----
+
+  function handleKeydown(e) {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  }
+
+  function autoResize(el) {
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 120) + "px";
+  }
+
+  function escapeHtml(str) {
+    return str
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  document.getElementById("prompt-textarea").addEventListener("input", onPromptEdit);
+  init();
+</script>
+
+</body>
+</html>
